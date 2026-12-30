@@ -11,14 +11,14 @@ import (
 // backend is a package manager archmage can sit in front of.
 type backend struct {
 	name string
+	opts options
 	sudo bool // we elevate root operations ourselves; AUR helpers do that on their own
-	wip  bool // not painted yet: runs untouched
+	aur  bool // an AUR helper: it builds and asks too, and works without an operation
 }
 
 var backends = []backend{
-	{name: "pacman", sudo: true},
-	{name: "paru", wip: true}, // WIP
-	{name: "yay", wip: true},  // WIP
+	{name: "pacman", opts: pacmanOptions, sudo: true},
+	{name: "yay", opts: yayOptions, aur: true},
 }
 
 // pickBackend returns the backend named by ARCHMAGE_BACKEND, pacman by default.
@@ -29,7 +29,24 @@ func pickBackend() (backend, error) {
 			return b, nil
 		}
 	}
-	return backend{}, fmt.Errorf("unknown backend %q (ARCHMAGE_BACKEND is one of pacman, paru, yay)", name)
+	return backend{}, fmt.Errorf("unknown backend %q (ARCHMAGE_BACKEND is one of pacman, yay)", name)
+}
+
+// live reports whether in changes something or asks: it runs in a pty then, and
+// is painted as it goes.
+func (b backend) live(in invocation) bool {
+	if !in.ok || in.has("h") || in.has("V") {
+		return false
+	}
+	if b.aur {
+		switch in.op {
+		case 0, 'B', 'Y':
+			return true
+		case 'G':
+			return !in.has("p")
+		}
+	}
+	return in.needsRoot()
 }
 
 // command builds the real command line, with sudo only when pacman needs root.

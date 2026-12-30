@@ -57,6 +57,11 @@ var commands = []command{
 	{"-D", "--asexplicit <pkg…>", "mark packages as explicitly installed", live, nil},
 	{"-Dk", "", "check the package database for errors (-kk: sync databases too)", "checklist", paintOK},
 
+	{"-Y", "[word…]", "yay: search, choose and install, also without the -Y (-c: remove unneeded deps)", live, nil},
+	{"-G", "<pkg…>", "yay: download build files", live, nil},
+	{"-B", "[dir]", "yay: build and install from a directory", live, nil},
+	{"-Ps", "", "yay: show statistics of the system", "details", paintStats},
+
 	{"-T", "[dep…]", "print the dependencies that are not satisfied", "list", paintMissing},
 	{"-V", "", "show pacman's version", "text", paintVersion},
 	{"-h", "", "show help (after an operation: its options)", "columns", paintHelp},
@@ -67,6 +72,7 @@ var commands = []command{
 var shapes = map[byte]string{
 	'D': "k",
 	'F': "lqx",
+	'P': "cdfgqsuw",
 	'Q': "cgikloqsu",
 	'R': "p",
 	'S': "gilpqs",
@@ -95,15 +101,11 @@ func route(in invocation) *command {
 func overview() string {
 	var status [][]string
 	for _, b := range backends {
-		state := okStyle.Render("ready")
-		if b.wip {
-			state = warnStyle.Render("WIP")
-		}
 		path, err := exec.LookPath(b.name)
 		if err != nil {
 			path = "not installed"
 		}
-		status = append(status, []string{b.name, state, path})
+		status = append(status, []string{b.name, path})
 	}
 
 	var rows [][]string
@@ -114,15 +116,10 @@ func overview() string {
 	return lipgloss.JoinVertical(lipgloss.Left,
 		"  "+titleStyle.Render("archmage")+dimStyle.Render("  pacman, painted with charm"),
 		"",
-		columns([]string{"Backend", "Status", "Path"}, status),
+		columns([]string{"Backend", "Path"}, status),
 		"",
 		columns([]string{"Command", "Does", "Painted as"}, rows),
 		"",
 		dimStyle.Render("  usage: archmage <operation> [...]   every argument goes to pacman untouched"),
 	)
-}
-
-// wipNotice warns that b is not painted yet.
-func wipNotice(b backend) string {
-	return warnStyle.Render("WIP") + dimStyle.Render(" "+b.name+" is not painted yet, running it as is")
 }

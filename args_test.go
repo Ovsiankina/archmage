@@ -66,7 +66,7 @@ func TestParseArgs(t *testing.T) {
 		{"-Q -- -S", 'Q', false, "-Q"},
 	}
 	for _, tt := range tests {
-		in := parseArgs(strings.Fields(tt.args))
+		in := parseArgs(strings.Fields(tt.args), pacmanOptions)
 		if !in.ok {
 			t.Errorf("%q: not understood", tt.args)
 		}
@@ -88,7 +88,7 @@ func TestParseArgs(t *testing.T) {
 
 func TestParseArgsGivesUp(t *testing.T) {
 	for _, args := range []string{"-QS", "-Q --sync", "-Qz", "--nonsense", "-S --quer"} {
-		in := parseArgs(strings.Fields(args))
+		in := parseArgs(strings.Fields(args), pacmanOptions)
 		if in.ok {
 			t.Errorf("%q: understood, but pacman reads it differently or not at all", args)
 		}

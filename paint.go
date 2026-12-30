@@ -72,8 +72,8 @@ func atEnd(s string) string {
 }
 
 // under is text that belongs to the line above it.
-func under(s string) string {
-	const indent = "    "
+func under(by int, s string) string {
+	indent := strings.Repeat(" ", by)
 	return indent + strings.ReplaceAll(wrap(s, max(lineWidth()-len(indent), minWrap)), "\n", "\n"+indent)
 }
 
@@ -132,7 +132,7 @@ func grid(left int, headers []string, rows [][]string) string {
 			out = append(out, line(r, func(c int) lipgloss.Style { return columnStyle[headers[c]] }))
 		}
 		if len(r) > len(headers) && r[len(headers)] != "" {
-			out = append(out, dimStyle.Render(under(r[len(headers)])))
+			out = append(out, dimStyle.Render(under(4, r[len(headers)])))
 		}
 	}
 	return strings.Join(out, "\n")
@@ -271,6 +271,9 @@ func paintRepo(out string) (string, bool) {
 var hitRE = regexp.MustCompile(`^(\S+)/(\S+) (\S+)(?: \((.*?)\))?(?: \[(.*)\])?$`)
 
 func paintSearch(out string) (string, bool) {
+	if s, ok := paintYaySearch(out); ok {
+		return s, true
+	}
 	var rows [][]string
 	for _, l := range lines(out) {
 		if indented := strings.TrimLeft(l, " "); indented != l {
@@ -437,7 +440,7 @@ func paintInfo(out string) (string, bool) {
 			if room := lineWidth() - lipgloss.Width(name) - 2; !strings.Contains(r[1], "\n") && lipgloss.Width(r[1]) <= room {
 				card = append(card, leader(name, style.Render(r[1])))
 			} else {
-				card = append(card, leader(name, ""), under(r[1]))
+				card = append(card, leader(name, ""), under(4, r[1]))
 			}
 		}
 		cards = append(cards, strings.Join(card, "\n"))
@@ -511,7 +514,12 @@ func (n *node) tree(style lipgloss.Style) *tree.Tree {
 // opHelp says what each operation is for; pacman's own help does not.
 var opHelp = map[string]string{
 	"-h": "show this help, or an operation's options",
-	"-V": "show pacman's version",
+	"-V": "show the version",
+	"-B": "build and install from a directory",
+	"-G": "download build files",
+	"-P": "show statistics, news and yay's configuration",
+	"-W": "vote for AUR packages",
+	"-Y": "search, choose and install",
 	"-D": "change why a package is recorded as installed, check the database",
 	"-F": "search the files of repository packages",
 	"-Q": "ask about what is installed",
@@ -524,8 +532,8 @@ var opHelp = map[string]string{
 var (
 	// "    pacman {-S --sync}     [options] [package(s)]"
 	helpOpRE = regexp.MustCompile(`^\s+\S+ \{(-\w) (--[\w-]+)\}\s*(.*)$`)
-	// "  -o, --owns <file>    query the package that owns <file>"
-	helpOptRE = regexp.MustCompile(`^\s+((?:-\w, )?--[\w-]+(?: <[^>]+>)?)(?:\s+(\S.*))?$`)
+	// "  -o, --owns <file>    query the package that owns <file>", yay has no comma
+	helpOptRE = regexp.MustCompile(`^\s+((?:-\w,? )?--[\w-]+(?: <[^>]+>)?)(?:\s+(\S.*))?$`)
 )
 
 // -h: a usage line, then either the operations or one operation's options,
@@ -539,6 +547,8 @@ func paintHelp(out string) (string, bool) {
 		} else if opt := helpOptRE.FindStringSubmatch(l); opt != nil {
 			if strings.HasPrefix(opt[1], "--") {
 				opt[1] = "    " + opt[1] // line the long options up: "-y, --refresh"
+			} else if opt[1][2] != ',' {
+				opt[1] = opt[1][:2] + "," + opt[1][2:]
 			}
 			opts = append(opts, opt[1:])
 		} else if indented := strings.TrimSpace(l); indented != l && len(opts) > 0 {
@@ -549,18 +559,19 @@ func paintHelp(out string) (string, bool) {
 		} else if len(ops)+len(opts) == 0 {
 			usage = append(usage, lipgloss.NewStyle().Bold(true).Render("  "+l), "")
 		} else {
-			footer = append(footer, "", dimStyle.Render("  "+l))
+			footer = append(footer, dimStyle.Render("  "+l))
 		}
 	}
 
-	var body string
-	switch {
-	case len(ops) > 0:
-		body = columns([]string{"Operation", "Arguments", "Does"}, ops)
-	case len(opts) > 0:
-		body = columns([]string{"Option", "Does"}, opts)
-	default:
+	parts := usage
+	if len(ops) > 0 {
+		parts = append(parts, columns([]string{"Operation", "Arguments", "Does"}, ops), "")
+	}
+	if len(opts) > 0 {
+		parts = append(parts, columns([]string{"Option", "Does"}, opts), "")
+	}
+	if len(ops)+len(opts) == 0 {
 		return "", false
 	}
-	return strings.Join(append(append(usage, body), footer...), "\n"), true
+	return strings.TrimRight(strings.Join(append(parts, footer...), "\n"), "\n"), true
 }

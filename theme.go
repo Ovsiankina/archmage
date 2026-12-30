@@ -90,12 +90,15 @@ func setTheme(t theme) {
 		"Version":    dimStyle,
 		"Repo":       dimStyle,
 		"Groups":     dimStyle,
+		"About":      dimStyle,
 		"Installed":  okStyle,
 		"Available":  okStyle,
 		"Painted as": dimStyle,
 	}
 	prefixStyle = map[string]lipgloss.Style{
 		"::":       titleStyle,
+		"==>":      titleStyle,
+		" ->":      warnStyle,
 		"error:":   badStyle.Bold(true),
 		"warning:": warnStyle,
 	}

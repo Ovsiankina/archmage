@@ -71,6 +71,7 @@ func repaint(w io.Writer, r io.Reader) {
 
 	var pending []byte
 	var idle <-chan time.Time
+	var choices menu
 	bol := true // whether the next byte written starts a line
 	for {
 		select {
@@ -81,7 +82,7 @@ func repaint(w io.Writer, r io.Reader) {
 			}
 			pending = append(pending, c...)
 			if i := bytes.LastIndexAny(pending, "\r\n"); i >= 0 {
-				w.Write(restyle(pending[:i+1], bol))
+				w.Write(restyle(choices.paint(pending[:i+1]), bol))
 				pending = bytes.Clone(pending[i+1:])
 				bol = true
 			}
@@ -113,11 +114,12 @@ func restyle(b []byte, bol bool) []byte {
 	})
 }
 
+// yay and makepkg open their lines with "==>" and " ->".
 // pacman opens its headings with "::" and its complaints with "error:" or
 // "warning:", at times right after hiding or showing the cursor. With Color
 // set in pacman.conf it paints them itself, those escape codes keep this from
 // matching, and its colours win.
-var prefixRE = regexp.MustCompile(`(?m)^((?:\x1b\[\?25[hl])*)(::|error:|warning:)`)
+var prefixRE = regexp.MustCompile(`(?m)^((?:\x1b\[\?25[hl])*)(::|==>| ->|error:|warning:)`)
 
 // tint colours those prefixes. bol says whether b starts at the start of a line.
 func tint(b []byte, bol bool) []byte {

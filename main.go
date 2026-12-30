@@ -1,5 +1,5 @@
-// archmage is a purely cosmetic wrapper around pacman. paru and yay are WIP:
-// they can be selected with ARCHMAGE_BACKEND, but run unpainted for now.
+// archmage is a purely cosmetic wrapper around pacman, or around yay with
+// ARCHMAGE_BACKEND=yay.
 //
 // It runs the real, unmodified pacman and only repaints what it prints:
 //   - progress bars ("[####----]") become bubbles progress bars, or dots
@@ -39,7 +39,7 @@ func main() {
 }
 
 func run(b backend, args []string) error {
-	in := parseArgs(args)
+	in := parseArgs(args, b.opts)
 	cmd := b.command(args, in.needsRoot())
 
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
@@ -49,19 +49,16 @@ func run(b backend, args []string) error {
 
 	useConfig()
 	switch {
-	case b.wip:
-		lipgloss.Fprintln(os.Stderr, wipNotice(b))
-		return passthrough(cmd)
-	case len(args) == 0:
+	case len(args) == 0 && !b.aur:
 		lipgloss.Println(overview())
 		return nil
 	case !in.ok:
 		return passthrough(cmd)
 	case in.has("h"):
 		return runPainted(cmd, paintHelp)
-	case in.has("V"):
+	case in.has("V") && !b.aur: // yay has no banner
 		return runPainted(cmd, paintVersion)
-	case in.needsRoot():
+	case b.live(in):
 		return runWithBars(cmd)
 	}
 	if c := route(in); c != nil {
