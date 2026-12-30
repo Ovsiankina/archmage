@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"charm.land/bubbles/v2/progress"
 	"charm.land/lipgloss/v2"
 	"github.com/creack/pty"
 	"golang.org/x/term"
@@ -102,17 +101,15 @@ func repaint(w io.Writer, r io.Reader) {
 // him, and every cell that is not a dash wrapped in its own colour codes.
 var barRE = regexp.MustCompile(`\[((?:[#-]|\x1b\[1;33m[Cc]\x1b\[m|\x1b\[0;37m[o ]\x1b\[m){3,})\]( +(\d{1,3})%)`)
 
-var bar = progress.New(progress.WithColors(purple, pink), progress.WithoutPercentage())
-
-// restyle swaps each pacman bar for a bubbles bar of exactly the same width,
+// restyle swaps each pacman bar for one of ours, of exactly the same width,
 // filled to the percentage pacman printed next to it.
 func restyle(b []byte, bol bool) []byte {
 	return barRE.ReplaceAllFunc(tint(b, bol), func(m []byte) []byte {
 		sub := barRE.FindSubmatch(m)
 		pct, _ := strconv.Atoi(string(sub[3]))
 		// Width, not len: the colour codes of a candy bar take no room.
-		bar.SetWidth(lipgloss.Width(string(sub[1])) + 2) // +2: the bar also takes over the brackets
-		return append([]byte(lipgloss.Sprint(bar.ViewAs(float64(pct)/100))), sub[2]...)
+		width := lipgloss.Width(string(sub[1])) + 2 // +2: the bar also takes over the brackets
+		return append([]byte(lipgloss.Sprint(barStyles[current.bar](width, float64(pct)/100))), sub[2]...)
 	})
 }
 
@@ -121,12 +118,6 @@ func restyle(b []byte, bol bool) []byte {
 // set in pacman.conf it paints them itself, those escape codes keep this from
 // matching, and its colours win.
 var prefixRE = regexp.MustCompile(`(?m)^((?:\x1b\[\?25[hl])*)(::|error:|warning:)`)
-
-var prefixStyle = map[string]lipgloss.Style{
-	"::":       lipgloss.NewStyle().Bold(true).Foreground(pink),
-	"error:":   lipgloss.NewStyle().Bold(true).Foreground(red),
-	"warning:": lipgloss.NewStyle().Bold(true).Foreground(yellow),
-}
 
 // tint colours those prefixes. bol says whether b starts at the start of a line.
 func tint(b []byte, bol bool) []byte {

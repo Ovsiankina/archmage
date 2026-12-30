@@ -13,22 +13,6 @@ import (
 	"golang.org/x/term"
 )
 
-var (
-	purple = lipgloss.Color("#5A56E0")
-	pink   = lipgloss.Color("#EE6FF8")
-	gray   = lipgloss.Color("#808080")
-	green  = lipgloss.Color("#04B575")
-	yellow = lipgloss.Color("#FFD75F")
-	red    = lipgloss.Color("#FF5F87")
-
-	titleStyle  = lipgloss.NewStyle().Bold(true).Foreground(pink)
-	borderStyle = lipgloss.NewStyle().Foreground(purple)
-	dimStyle    = lipgloss.NewStyle().Foreground(gray)
-	okStyle     = lipgloss.NewStyle().Foreground(green)
-	warnStyle   = lipgloss.NewStyle().Bold(true).Foreground(yellow)
-	badStyle    = lipgloss.NewStyle().Foreground(red)
-)
-
 // A painter turns what pacman printed into charm components. It reports false
 // when the text is not the shape it expects, and pacman's output is then
 // printed exactly as it was written.
@@ -64,53 +48,108 @@ func termWidth() int {
 	return 80
 }
 
-// columnStyle is how the cells under a given header are printed.
-var columnStyle = map[string]lipgloss.Style{
-	"Version":    dimStyle,
-	"Repo":       dimStyle,
-	"Groups":     dimStyle,
-	"Installed":  okStyle,
-	"Available":  okStyle,
-	"Painted as": dimStyle,
+// lineWidth is how wide lines with dots in them are. On a very wide terminal
+// they stop early: the eye loses the line on a longer way.
+func lineWidth() int { return min(termWidth(), 150) - 2 }
+
+// leader puts left and right at the two ends of a line, with dots between
+// them. Without a right the dots run to the end, and where there is no room for
+// both, right goes on a line of its own.
+func leader(left, right string) string {
+	gap := lineWidth() - lipgloss.Width(left) - lipgloss.Width(right)
+	switch {
+	case right == "":
+		return left + " " + leaderStyle.Render(strings.Repeat(".", max(gap-1, 0)))
+	case gap < 1:
+		return left + "\n" + atEnd(right)
+	}
+	return left + " " + leaderStyle.Render(strings.Repeat(".", max(gap-2, 0))) + strings.Repeat(" ", min(gap-1, 1)) + right
 }
 
-// grid draws rows as a bordered table no wider than the terminal. Columns
-// that are empty in every row are dropped.
-func grid(headers []string, rows [][]string) string {
-	var keep []int
+// atEnd puts s at the right end of a line.
+func atEnd(s string) string {
+	return strings.Repeat(" ", max(lineWidth()-lipgloss.Width(s), 0)) + s
+}
+
+// under is text that belongs to the line above it.
+func under(s string) string {
+	const indent = "    "
+	return indent + strings.ReplaceAll(wrap(s, max(lineWidth()-len(indent), minWrap)), "\n", "\n"+indent)
+}
+
+// grid draws rows as lines with dots in them: the first left columns at the
+// start, the others at the end. Columns that are empty in every row are
+// dropped, and a line that does not fit in them closes up. A row can have one cell more than there are headers, the text that
+// goes under it.
+func grid(left int, headers []string, rows [][]string) string {
+	widths := make([]int, len(headers))
 	for c := range headers {
 		for _, r := range rows {
-			if r[c] != "" {
-				keep = append(keep, c)
-				break
-			}
+			widths[c] = max(widths[c], lipgloss.Width(r[c]))
 		}
-	}
-	pick := func(r []string) []string {
-		out := make([]string, len(keep))
-		for i, c := range keep {
-			out[i] = r[c]
+		if widths[c] > 0 {
+			widths[c] = max(widths[c], lipgloss.Width(headers[c]))
 		}
-		return out
-	}
-	headers = pick(headers)
-	picked := make([][]string, len(rows))
-	for i, r := range rows {
-		picked[i] = pick(r)
 	}
 
-	t := newTable().Headers(headers...)
-	return fit(t, len(headers)+1, headers, picked).StyleFunc(func(row, col int) lipgloss.Style {
-		s := lipgloss.NewStyle().Padding(0, 1)
+	line := func(cells []string, style func(c int) lipgloss.Style) string {
+		var start, end string
+		var closed []string // end, without the padding
+		for c, width := range widths {
+			if width == 0 {
+				continue
+			}
+			pad := strings.Repeat(" ", width-lipgloss.Width(cells[c]))
+			cell := style(c).Render(cells[c])
+			if c >= left && cells[c] != "" {
+				closed = append(closed, cell)
+			}
+			switch {
+			case c < left-1:
+				start += "  " + cell + pad
+			case c < left:
+				start += "  " + cell
+			case end != "":
+				end += "  " + pad + cell
+			case cells[c] != "": // up to the first one that is there it is all dots
+				end = cell
+			}
+		}
+		if end == "" && len(headers) > left {
+			return start
+		}
+		if lipgloss.Width(start)+lipgloss.Width(end) >= lineWidth() {
+			end = strings.Join(closed, "  ")
+		}
+		return leader(start, end)
+	}
+
+	out := []string{line(headers, func(int) lipgloss.Style { return titleStyle })}
+	for _, r := range rows {
+		if len(headers) == left {
+			out = append(out, "  "+strings.Join(r, "  "))
+		} else {
+			out = append(out, line(r, func(c int) lipgloss.Style { return columnStyle[headers[c]] }))
+		}
+		if len(r) > len(headers) && r[len(headers)] != "" {
+			out = append(out, dimStyle.Render(under(r[len(headers)])))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// columns draws rows side by side, for text that is to be read and not looked up.
+func columns(headers []string, rows [][]string) string {
+	t := table.New().Border(lipgloss.Border{}).
+		BorderTop(false).BorderBottom(false).BorderLeft(false).BorderRight(false).
+		BorderHeader(false).BorderColumn(false)
+	return fit(t, headers, rows).StyleFunc(func(row, col int) lipgloss.Style {
+		s := lipgloss.NewStyle().PaddingLeft(2)
 		if row == table.HeaderRow {
 			return s.Inherit(titleStyle)
 		}
 		return s.Inherit(columnStyle[headers[col]])
-	}).String()
-}
-
-func newTable() *table.Table {
-	return table.New().Border(lipgloss.RoundedBorder()).BorderStyle(borderStyle)
+	}).Headers(headers...).String()
 }
 
 // minWrap is the narrowest the last column of a table is wrapped to.
@@ -119,8 +158,7 @@ const minWrap = 20
 // fit adds rows to t, keeping it no wider than the terminal. The last column
 // holds the free text (a description, a list of files), so it is the one that
 // is wrapped to make room; if that is not enough, every column gives some.
-// borders is how many border columns t draws, headers may be nil.
-func fit(t *table.Table, borders int, headers []string, rows [][]string) *table.Table {
+func fit(t *table.Table, headers []string, rows [][]string) *table.Table {
 	last := len(rows[0]) - 1
 	widths := make([]int, last+1)
 	for _, r := range append(rows, headers) {
@@ -128,7 +166,7 @@ func fit(t *table.Table, borders int, headers []string, rows [][]string) *table.
 			widths[c] = max(widths[c], lipgloss.Width(cell))
 		}
 	}
-	natural := borders
+	natural := 0
 	for _, w := range widths {
 		natural += w + 2 // the padding
 	}
@@ -169,12 +207,12 @@ func wrap(s string, width int) string {
 	return strings.Join(out, "\n")
 }
 
-// count is the gray line under a table: " 3 packages".
+// count is the line under a list: "3 packages".
 func count(n int, noun string) string {
 	if n != 1 {
 		noun += "s"
 	}
-	return "\n" + dimStyle.Render(fmt.Sprintf(" %d %s", n, noun))
+	return "\n\n" + dimStyle.Render(atEnd(fmt.Sprintf("%d %s", n, noun)))
 }
 
 // installed turns what pacman puts in "[installed]" or "[installed: 1.0-1]"
@@ -197,7 +235,7 @@ func paintPackages(out string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return grid([]string{"Package", "Version"}, rows) + count(len(rows), "package"), true
+	return grid(1, []string{"Package", "Version"}, rows) + count(len(rows), "package"), true
 }
 
 // -Qu: "name 1.0-1 -> 1.1-1", then "[ignored]" for a held back package
@@ -208,7 +246,10 @@ func paintUpgrades(out string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return grid([]string{"Package", "Version", "Available", "Note"}, rows) + count(len(rows), "upgrade"), true
+	for i, r := range rows {
+		rows[i] = []string{r[0], r[3], r[1], r[2]}
+	}
+	return grid(1, []string{"Package", "Note", "Version", "Available"}, rows) + count(len(rows), "upgrade"), true
 }
 
 // -Sl: "repo name version", then "[installed]" or "[installed: version]"
@@ -219,17 +260,17 @@ func paintRepo(out string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	for _, r := range rows {
-		r[3] = installed(r[3])
+	for i, r := range rows {
+		rows[i] = []string{r[0], r[1], installed(r[3]), r[2]}
 	}
-	return grid([]string{"Repo", "Package", "Version", "Installed"}, rows) + count(len(rows), "package"), true
+	return grid(2, []string{"Repo", "Package", "Installed", "Version"}, rows) + count(len(rows), "package"), true
 }
 
 // -Ss, -Qs, -F: "repo/name version (groups) [installed]", then indented lines
 // that belong to it: its description, or the files that matched.
 var hitRE = regexp.MustCompile(`^(\S+)/(\S+) (\S+)(?: \((.*?)\))?(?: \[(.*)\])?$`)
 
-func paintHits(out, detail string) (string, bool) {
+func paintSearch(out string) (string, bool) {
 	var rows [][]string
 	for _, l := range lines(out) {
 		if indented := strings.TrimLeft(l, " "); indented != l {
@@ -244,22 +285,20 @@ func paintHits(out, detail string) (string, bool) {
 		if m == nil {
 			return "", false
 		}
-		rows = append(rows, []string{m[1], m[2], m[3], m[4], installed(m[5]), ""})
+		rows = append(rows, []string{m[1], m[2], m[4], installed(m[5]), m[3], ""})
 	}
 	if len(rows) == 0 {
 		return "", false
 	}
-	return grid([]string{"Repo", "Package", "Version", "Groups", "Installed", detail}, rows) + count(len(rows), "package"), true
+	return grid(2, []string{"Repo", "Package", "Groups", "Installed", "Version"}, rows) + count(len(rows), "package"), true
 }
-
-func paintSearch(out string) (string, bool) { return paintHits(out, "Description") }
 
 // -F <path> answers like -Qo; -F <name> and -Fx answer like a search.
 func paintFileSearch(out string) (string, bool) {
 	if s, ok := paintOwner(out); ok {
 		return s, true
 	}
-	return paintHits(out, "Files")
+	return paintSearch(out)
 }
 
 // -Qo: "/usr/bin/ls is owned by coreutils 9.5-1" (pacman translates this one)
@@ -270,7 +309,7 @@ func paintOwner(out string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return grid([]string{"File", "Package", "Version"}, rows), true
+	return grid(1, []string{"File", "Package", "Version"}, rows), true
 }
 
 // -Qg, -Sg <group>, -Sgg: "group member"; -Sg alone: "group"
@@ -285,7 +324,7 @@ func paintGroups(out string) (string, bool) {
 	if rows[0][1] != "" {
 		noun = "package"
 	}
-	return grid([]string{"Group", "Package"}, rows) + count(len(rows), noun), true
+	return grid(1, []string{"Group", "Package"}, rows) + count(len(rows), noun), true
 }
 
 // -Qk: "bash: 269 total files, 0 missing files"; -Qkk counts altered files
@@ -305,7 +344,7 @@ func paintCheck(out string) (string, bool) {
 		}
 		rows[i] = r[:3]
 	}
-	return grid([]string{"Package", "Files", what}, rows), true
+	return grid(1, []string{"Package", "Files", what}, rows), true
 }
 
 // -Sp, -Rp, -Up: one target per line, in whatever --print-format asked for
@@ -317,7 +356,7 @@ func paintTargets(out string) (string, bool) {
 	if len(rows) == 0 {
 		return "", false
 	}
-	return grid([]string{"Target"}, rows) + count(len(rows), "target"), true
+	return grid(1, []string{"Target"}, rows) + count(len(rows), "target"), true
 }
 
 // -T: the dependencies that are not satisfied, one per line
@@ -345,16 +384,9 @@ func paintOK(out string) (string, bool) {
 }
 
 // -Qc: free text
-func paintBox(out string) (string, bool) {
+func paintText(out string) (string, bool) {
 	out = strings.Trim(out, "\n")
-	if out == "" {
-		return "", false
-	}
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(purple).Padding(0, 1)
-	if w := termWidth(); lipgloss.Width(out)+4 > w {
-		box = box.Width(w)
-	}
-	return box.Render(out), true
+	return "  " + strings.ReplaceAll(out, "\n", "\n  "), out != ""
 }
 
 // -V: pacman's banner, its ASCII art on the left of the text
@@ -367,9 +399,9 @@ func paintVersion(out string) (string, bool) {
 		if i == 0 {
 			text = lipgloss.NewStyle().Bold(true).Render(text)
 		}
-		ls[i] = lipgloss.NewStyle().Foreground(yellow).Render(l[:cut]) + text
+		ls[i] = lipgloss.NewStyle().Foreground(current.warn).Render(l[:cut]) + text
 	}
-	return paintBox(strings.Join(ls, "\n"))
+	return paintText(strings.Join(ls, "\n"))
 }
 
 // -Qi, -Si: "Key   : value" lines, the value running on over indented lines,
@@ -393,19 +425,24 @@ func paintInfo(out string) (string, bool) {
 		if len(rows) == 0 {
 			return "", false
 		}
-		cards = append(cards, fit(newTable().BorderColumn(false), 2, nil, rows).
-			StyleFunc(func(row, col int) lipgloss.Style {
-				s := lipgloss.NewStyle().Padding(0, 1)
-				switch {
-				case col == 0:
-					return s.Inherit(titleStyle)
-				case rows[row][1] == "None":
-					return s.Inherit(dimStyle)
-				}
-				return s
-			}).String())
+		var card []string
+		for i, r := range rows {
+			style := lipgloss.NewStyle()
+			if i == 0 {
+				style = titleStyle
+			} else if r[1] == "None" {
+				style = dimStyle
+			}
+			name := "  " + style.Render(r[0])
+			if room := lineWidth() - lipgloss.Width(name) - 2; !strings.Contains(r[1], "\n") && lipgloss.Width(r[1]) <= room {
+				card = append(card, leader(name, style.Render(r[1])))
+			} else {
+				card = append(card, leader(name, ""), under(r[1]))
+			}
+		}
+		cards = append(cards, strings.Join(card, "\n"))
 	}
-	return strings.Join(cards, "\n"), true
+	return strings.Join(cards, "\n\n"), true
 }
 
 // -Ql, -Fl: "package /path/to/file", directories ending in "/"
@@ -463,7 +500,7 @@ func (n *node) tree(style lipgloss.Style) *tree.Tree {
 	t := tree.Root(style.Render(n.name))
 	for _, k := range n.kids {
 		if strings.HasSuffix(k.name, "/") {
-			t.Child(k.tree(borderStyle))
+			t.Child(k.tree(dirStyle))
 		} else {
 			t.Child(k.name)
 		}
@@ -510,18 +547,18 @@ func paintHelp(out string) (string, bool) {
 		} else if strings.HasSuffix(l, ":") || l == "" {
 			// a section title ("options:"): the table header says as much
 		} else if len(ops)+len(opts) == 0 {
-			usage = append(usage, lipgloss.NewStyle().Bold(true).Render(" "+l))
+			usage = append(usage, lipgloss.NewStyle().Bold(true).Render("  "+l), "")
 		} else {
-			footer = append(footer, dimStyle.Render(" "+l))
+			footer = append(footer, "", dimStyle.Render("  "+l))
 		}
 	}
 
 	var body string
 	switch {
 	case len(ops) > 0:
-		body = grid([]string{"Operation", "Arguments", "Does"}, ops)
+		body = columns([]string{"Operation", "Arguments", "Does"}, ops)
 	case len(opts) > 0:
-		body = grid([]string{"Option", "Does"}, opts)
+		body = columns([]string{"Option", "Does"}, opts)
 	default:
 		return "", false
 	}

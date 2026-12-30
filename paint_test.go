@@ -38,7 +38,7 @@ func TestPainters(t *testing.T) {
 			"    no package above this line\n"},
 		{"file search", paintFileSearch,
 			"core/pacman 7.1.0-2 [installed]\n    usr/bin/pacman\n    usr/bin/pacman-conf\n",
-			[]string{"Files", "usr/bin/pacman-conf"},
+			[]string{"Repo", "usr/bin/pacman", "usr/bin/pacman-conf"},
 			"pacman usr/bin/pacman\n"},
 		{"file owner", paintFileSearch,
 			"usr/bin/pacman is owned by core/pacman 7.1.0-2\n",
@@ -78,7 +78,7 @@ func TestPainters(t *testing.T) {
 			"which\n"},
 		{"help", paintHelp,
 			"usage:  pacman {-F --files} [options] [file(s)]\noptions:\n  -y, --refresh        download fresh package databases from the server\n                       (-yy to force a refresh even if up to date)\n      --disable-sandbox\n                       disables all sandbox features\n",
-			[]string{"usage:", "-y, --refresh", "(-yy to force", "    --disable-sandbox", "disables all sandbox features"},
+			[]string{"usage:", "-y, --refresh", "to force a refresh", "    --disable-sandbox", "disables all sandbox features"},
 			"error: no operation specified\n"},
 		{"operations", paintHelp,
 			"usage:  pacman <operation> [...]\noperations:\n    pacman {-S --sync}     [options] [package(s)]\n\nuse 'pacman {-h --help}' with an operation for available options\n",
@@ -92,6 +92,9 @@ func TestPainters(t *testing.T) {
 			continue
 		}
 		got = ansi.Strip(got)
+		if tt.name != "files" && strings.ContainsAny(got, "│─╭╮╰╯├┤") {
+			t.Errorf("%s: has a border:\n%s", tt.name, got)
+		}
 		for _, want := range tt.want {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: %q is missing from\n%s", tt.name, want, got)
@@ -99,6 +102,74 @@ func TestPainters(t *testing.T) {
 		}
 		if _, ok := tt.paint(tt.refuse); ok {
 			t.Errorf("%s: painted %q", tt.name, tt.refuse)
+		}
+	}
+}
+
+// The exact lines, 78 cells wide: a test has no terminal, which counts as 80.
+func TestLeaders(t *testing.T) {
+	d := func(n int) string { return strings.Repeat(".", n) }
+	long := strings.Repeat("x", 70)
+	tests := []struct {
+		name  string
+		paint painter
+		out   string
+		want  []string
+	}{
+		{"the values are in columns, the dots reach the first there is", paintRepo,
+			"core acl 2.4.0-1 [installed]\nextra bash 5.3-10\n",
+			[]string{
+				"  Repo   Package " + d(42) + " Installed  Version",
+				"  core   acl " + d(54) + " ✓  2.4.0-1",
+				"  extra  bash " + d(57) + " 5.3-10",
+				"",
+				strings.Repeat(" ", 68) + "2 packages",
+			}},
+		{"what belongs to a package is under it", paintSearch,
+			"core/pacman 7.1-2\n    A package manager\n",
+			[]string{
+				"  Repo  Package " + d(54) + " Version",
+				"  core  pacman " + d(57) + " 7.1-2",
+				"    A package manager",
+				"",
+				strings.Repeat(" ", 69) + "1 package",
+			}},
+		{"a value with no room beside its name goes under it", paintPackages,
+			long + " 1.0-1234567890\n",
+			[]string{
+				"  Package " + d(60) + " Version",
+				"  " + long,
+				strings.Repeat(" ", 64) + "1.0-1234567890",
+				"",
+				strings.Repeat(" ", 69) + "1 package",
+			}},
+		{"a line that does not fit in the columns closes up", paintSearch,
+			"extra/a 1-1 (" + long + ")\nextra/a-package-of-some-length 1.0-1 (g) [installed]\n",
+			[]string{
+				"  Repo   Package " + d(34) + " Groups  Installed  Version",
+				"  extra  a",
+				strings.Repeat(" ", 78-75) + long + "  1-1",
+				"  extra  a-package-of-some-length " + d(22) + " g          ✓    1.0-1",
+				"",
+				strings.Repeat(" ", 68) + "2 packages",
+			}},
+		{"details, long and short", paintInfo,
+			"Name : a\nDepends On : " + long + " b\nOptional Deps : c: d\n                e: f\n\nName : b\n",
+			[]string{
+				"  Name " + d(69) + " a",
+				"  Depends On " + d(65),
+				"    " + long + " b",
+				"  Optional Deps " + d(62),
+				"    c: d",
+				"    e: f",
+				"",
+				"  Name " + d(69) + " b",
+			}},
+	}
+	for _, tt := range tests {
+		got, ok := tt.paint(tt.out)
+		if want := strings.Join(tt.want, "\n"); !ok || ansi.Strip(got) != want {
+			t.Errorf("%s: got\n%s\nwant\n%s", tt.name, ansi.Strip(got), want)
 		}
 	}
 }

@@ -2,12 +2,13 @@
 // they can be selected with ARCHMAGE_BACKEND, but run unpainted for now.
 //
 // It runs the real, unmodified pacman and only repaints what it prints:
-//   - progress bars ("[####----]") become bubbles progress bars
-//   - listings, searches and package details become lipgloss tables
+//   - progress bars ("[####----]") become bubbles progress bars, or dots
+//   - listings, searches and package details become lines with dots in them
 //   - file lists become lipgloss trees
 //
 // Everything else (prompts, errors, exit code, keystrokes) passes through as is.
-// catalog.go lists every pacman command and what it is painted as.
+// catalog.go lists every pacman command and what it is painted as, theme.go
+// what ~/.config/archmage/config.toml can change about the look.
 package main
 
 import (
@@ -41,10 +42,13 @@ func run(b backend, args []string) error {
 	in := parseArgs(args)
 	cmd := b.command(args, in.needsRoot())
 
-	switch {
-	case !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())):
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		// Piped or redirected: stay out of the way entirely.
 		return passthrough(cmd)
+	}
+
+	useConfig()
+	switch {
 	case b.wip:
 		lipgloss.Fprintln(os.Stderr, wipNotice(b))
 		return passthrough(cmd)

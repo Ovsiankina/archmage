@@ -22,34 +22,34 @@ const live = "progress bars"
 
 // commands is every pacman command. `archmage` with no arguments prints it.
 var commands = []command{
-	{"-Q", "[pkg…]", "list installed packages (-e explicit, -d deps, -m foreign, -n native, -t unrequired)", "table", paintPackages},
-	{"-Qi", "[pkg…]", "show details of installed packages (-p: of a package file)", "cards", paintInfo},
+	{"-Q", "[pkg…]", "list installed packages (-e explicit, -d deps, -m foreign, -n native, -t unrequired)", "list", paintPackages},
+	{"-Qi", "[pkg…]", "show details of installed packages (-p: of a package file)", "details", paintInfo},
 	{"-Ql", "[pkg…]", "list the files a package owns", "tree", paintFiles},
-	{"-Qs", "[regex…]", "search installed packages", "table", paintSearch},
-	{"-Qo", "<file…>", "find the package that owns a file", "table", paintOwner},
-	{"-Qg", "[group…]", "list the installed members of a group", "table", paintGroups},
-	{"-Qk", "[pkg…]", "check that a package's files are present (-kk: unaltered)", "table", paintCheck},
-	{"-Qu", "", "list outdated packages", "table", paintUpgrades},
-	{"-Qc", "<pkg…>", "show a package's changelog", "box", paintBox},
+	{"-Qs", "[regex…]", "search installed packages", "list", paintSearch},
+	{"-Qo", "<file…>", "find the package that owns a file", "list", paintOwner},
+	{"-Qg", "[group…]", "list the installed members of a group", "list", paintGroups},
+	{"-Qk", "[pkg…]", "check that a package's files are present (-kk: unaltered)", "list", paintCheck},
+	{"-Qu", "", "list outdated packages", "list", paintUpgrades},
+	{"-Qc", "<pkg…>", "show a package's changelog", "text", paintText},
 
 	{"-S", "<pkg…>", "install packages (-w: download only)", live, nil},
 	{"-Sy", "", "refresh the package databases", live, nil},
 	{"-Syu", "", "upgrade the whole system", live, nil},
 	{"-Sc", "", "clean the package cache (-cc: all of it)", live, nil},
-	{"-Ss", "[regex…]", "search the repositories", "table", paintSearch},
-	{"-Si", "[pkg…]", "show details of repository packages", "cards", paintInfo},
-	{"-Sl", "[repo…]", "list the packages in a repository", "table", paintRepo},
-	{"-Sg", "[group…]", "list package groups and their members", "table", paintGroups},
-	{"-Sp", "<pkg…>", "print what would be installed", "table", paintTargets},
+	{"-Ss", "[regex…]", "search the repositories", "list", paintSearch},
+	{"-Si", "[pkg…]", "show details of repository packages", "details", paintInfo},
+	{"-Sl", "[repo…]", "list the packages in a repository", "list", paintRepo},
+	{"-Sg", "[group…]", "list package groups and their members", "list", paintGroups},
+	{"-Sp", "<pkg…>", "print what would be installed", "list", paintTargets},
 
 	{"-R", "<pkg…>", "remove packages (-s unneeded deps, -n config files, -c dependants)", live, nil},
-	{"-Rp", "<pkg…>", "print what would be removed", "table", paintTargets},
+	{"-Rp", "<pkg…>", "print what would be removed", "list", paintTargets},
 
 	{"-U", "<file…>", "install package files or URLs", live, nil},
-	{"-Up", "<file…>", "print what would be installed", "table", paintTargets},
+	{"-Up", "<file…>", "print what would be installed", "list", paintTargets},
 
-	{"-F", "<file…>", "find the repository package that owns a file", "table", paintFileSearch},
-	{"-Fx", "<regex…>", "the same, matching with regular expressions", "table", paintFileSearch},
+	{"-F", "<file…>", "find the repository package that owns a file", "list", paintFileSearch},
+	{"-Fx", "<regex…>", "the same, matching with regular expressions", "list", paintFileSearch},
 	{"-Fl", "<pkg…>", "list the files of a repository package", "tree", paintFiles},
 	{"-Fy", "", "refresh the file databases", live, nil},
 
@@ -58,8 +58,8 @@ var commands = []command{
 	{"-Dk", "", "check the package database for errors (-kk: sync databases too)", "checklist", paintOK},
 
 	{"-T", "[dep…]", "print the dependencies that are not satisfied", "list", paintMissing},
-	{"-V", "", "show pacman's version", "box", paintVersion},
-	{"-h", "", "show help (after an operation: its options)", "table", paintHelp},
+	{"-V", "", "show pacman's version", "text", paintVersion},
+	{"-h", "", "show help (after an operation: its options)", "columns", paintHelp},
 }
 
 // shapes are, per operation, the flags that change the shape of what is
@@ -112,10 +112,13 @@ func overview() string {
 	}
 
 	return lipgloss.JoinVertical(lipgloss.Left,
-		titleStyle.Render("archmage")+dimStyle.Render("  pacman, painted with charm"),
-		grid([]string{"Backend", "Status", "Path"}, status),
-		grid([]string{"Command", "Does", "Painted as"}, rows),
-		dimStyle.Render(" usage: archmage <operation> [...]   every argument goes to pacman untouched"),
+		"  "+titleStyle.Render("archmage")+dimStyle.Render("  pacman, painted with charm"),
+		"",
+		columns([]string{"Backend", "Status", "Path"}, status),
+		"",
+		columns([]string{"Command", "Does", "Painted as"}, rows),
+		"",
+		dimStyle.Render("  usage: archmage <operation> [...]   every argument goes to pacman untouched"),
 	)
 }
 
